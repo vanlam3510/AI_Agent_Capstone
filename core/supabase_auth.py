@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from datetime import datetime, timezone
 from typing import Any
 
 from supabase import Client, create_client
@@ -81,6 +82,6 @@ def save_message(
             "content": content,
         }
     ).execute()
-    client.table("conversations").update({"updated_at": "now()"}).eq(
+    client.table("conversations").update(\n        {"updated_at": datetime.now(timezone.utc).isoformat()}\n    ).eq(
         "id", conversation_id
     ).execute()
