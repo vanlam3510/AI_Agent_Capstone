@@ -334,12 +334,18 @@ with chat_tab:
     st.header("Ask about this portfolio")
     st.write("Answers are grounded only in portfolio records authorized for your identity.")
 
+    history_persistence_available = False
     if auth_user and auth_client:
         try:
             conversations = list_conversations(auth_client)
+            history_persistence_available = True
         except Exception as exc:
             conversations = []
-            st.error(f"Chat history could not be loaded: {exc}")
+            st.warning(
+                "Saved chat history is temporarily unavailable. "
+                "You can still use the chatbot in this browser session."
+            )
+            st.caption(f"History service detail: {exc}")
         conversation_by_id = {item["id"]: item for item in conversations}
         conversation_options = [None, *conversation_by_id]
         current_id = st.session_state.get("active_conversation_id")
@@ -357,13 +363,21 @@ with chat_tab:
                 if value is None
                 else conversation_by_id[value]["title"]
             ),
+            disabled=not history_persistence_available,
         )
         st.session_state["active_conversation_id"] = selected_id
-        try:
-            messages = load_messages(auth_client, selected_id) if selected_id else []
-        except Exception as exc:
-            messages = []
-            st.error(f"Messages could not be loaded: {exc}")
+        if history_persistence_available:
+            try:
+                messages = (
+                    load_messages(auth_client, selected_id) if selected_id else []
+                )
+            except Exception as exc:
+                history_persistence_available = False
+                messages = st.session_state["visitor_messages"]
+                st.warning(f"Using browser-only chat history: {exc}")
+        else:
+            selected_id = None
+            messages = st.session_state["visitor_messages"]
     else:
         selected_id = None
         messages = st.session_state["visitor_messages"]
@@ -416,7 +430,10 @@ with chat_tab:
         history_before_question = [
             {"role": item["role"], "content": item["content"]} for item in messages
         ]
-        if auth_user and auth_client:
+        with st.chat_message("user"):
+            st.markdown(question)
+        message_persisted = False
+        if auth_user and auth_client and history_persistence_available:
             try:
                 if not selected_id:
                     conversation = create_conversation(
@@ -425,10 +442,14 @@ with chat_tab:
                     selected_id = conversation["id"]
                     st.session_state["active_conversation_id"] = selected_id
                 save_message(auth_client, selected_id, auth_user.id, "user", question)
+                message_persisted = True
             except Exception as exc:
-                st.error(f"The message could not be saved: {exc}")
-                st.stop()
-        else:
+                history_persistence_available = False
+                st.warning(
+                    "Your question could not be saved, but the chatbot will still answer it."
+                )
+                st.caption(f"History service detail: {exc}")
+        if not message_persisted:
             st.session_state["visitor_messages"].append(
                 {"role": "user", "content": question}
             )
@@ -451,14 +472,27 @@ with chat_tab:
             except Exception as exc:
                 answer = f"The AI request could not be completed: {exc}"
 
-        if auth_user and auth_client:
-            save_message(auth_client, selected_id, auth_user.id, "assistant", answer)
+        if message_persisted:
+            try:
+                save_message(
+                    auth_client, selected_id, auth_user.id, "assistant", answer
+                )
+            except Exception as exc:
+                st.warning(f"The answer was generated but could not be saved: {exc}")
+                st.session_state["visitor_messages"].append(
+                    {"role": "assistant", "content": answer}
+                )
+                message_persisted = False
         else:
             st.session_state["visitor_messages"].append(
                 {"role": "assistant", "content": answer}
             )
+        with st.chat_message("assistant"):
+            st.markdown(answer)
         st.session_state["scroll_chat_after_render"] = True
-        st.rerun()
+        if message_persisted:
+            st.rerun()
+        scroll_chat_to_bottom()
 
     if run_fit_check and not job_fit_request:
         st.warning("Paste a job description before running the fit check.")
