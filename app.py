@@ -1,16 +1,29 @@
 """SecureFolio AI Streamlit application."""
 
 import base64
+import os
 from pathlib import Path
 from uuid import uuid4
 
 import streamlit as st
+import streamlit.components.v1 as components
 from dotenv import load_dotenv
 from pypdf import PdfReader
 
 from core.llm_agent import assess_job_fit, answer_visitor_question, draft_project_update
 from core.models import PortfolioItem, PortfolioStore, VisibilityTier, filter_items_for_visitor
 from core.sanitizer import sanitize_untrusted_text
+from core.supabase_auth import (
+    create_conversation,
+    create_supabase_client,
+    is_configured,
+    list_conversations,
+    load_messages,
+    save_message,
+    sign_in,
+    sign_out,
+    sign_up,
+)
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -108,6 +121,28 @@ def encode_image(path: str, modified_at: float) -> str:
     return base64.b64encode(Path(path).read_bytes()).decode("ascii")
 
 
+def scroll_chat_to_bottom() -> None:
+    """Scroll the parent Streamlit page to its newest chat message."""
+    components.html(
+        """
+        <script>
+        setTimeout(() => {
+          const messages = window.parent.document.querySelectorAll(
+            '[data-testid="stChatMessage"]'
+          );
+          if (messages.length) {
+            messages[messages.length - 1].scrollIntoView({
+              behavior: 'smooth',
+              block: 'end'
+            });
+          }
+        }, 120);
+        </script>
+        """,
+        height=0,
+    )
+
+
 def set_background(image_path: Path) -> None:
     """Apply the local portfolio artwork as a fixed full-page background."""
     encoded = encode_image(str(image_path), image_path.stat().st_mtime)
@@ -135,6 +170,20 @@ st.session_state.setdefault("owner_draft", None)
 st.session_state.setdefault("owner_draft_error", None)
 st.session_state.setdefault("owner_security_review", None)
 st.session_state.setdefault("access_mode", "Public")
+st.session_state.setdefault("active_conversation_id", None)
+st.session_state.setdefault("scroll_chat_after_render", False)
+st.session_state.setdefault("auth_notice", None)
+supabase_ready = is_configured()
+if supabase_ready and "supabase_client" not in st.session_state:
+    st.session_state["supabase_client"] = create_supabase_client()
+auth_client = st.session_state.get("supabase_client")
+auth_user = None
+if auth_client:
+    try:
+        auth_response = auth_client.auth.get_user()
+        auth_user = auth_response.user if auth_response else None
+    except Exception:
+        auth_user = None
 existing_security_review = st.session_state.get("owner_security_review")
 if existing_security_review and existing_security_review.get("version") != SECURITY_REVIEW_VERSION:
     st.session_state["owner_security_review"] = None
@@ -192,66 +241,64 @@ with st.sidebar:
         )
     st.title(":material/shield_lock: SecureFolio AI")
     st.caption("A permission-aware portfolio and AI assistant")
-    st.subheader("Preview access")
-    st.caption("Choose a visitor tier to preview its authorized content.")
-    tier_options = (
-        ("Public", ":material/public:", "tier_public"),
-        ("Signed in", ":material/account_circle:", "tier_signed_in"),
-        ("Selected visitor", ":material/verified_user:", "tier_selected"),
-        ("Owner", ":material/admin_panel_settings:", "tier_owner"),
-    )
-    for tier_label, tier_icon, tier_key in tier_options:
-        if st.button(
-            tier_label,
-            icon=tier_icon,
-            key=tier_key,
-            type="primary" if st.session_state["access_mode"] == tier_label else "secondary",
-            width="stretch",
-        ):
-            if st.session_state["access_mode"] != tier_label:
-                st.session_state["visitor_messages"] = []
-            st.session_state["access_mode"] = tier_label
+    st.subheader("Account")
+    if not supabase_ready:
+        st.warning(
+            "Authentication is not configured yet. Add the Supabase environment variables.",
+            icon=":material/warning:",
+        )
+    elif auth_user:
+        st.success(f"Signed in as {auth_user.email}", icon=":material/verified_user:")
+        if st.button("Sign out", icon=":material/logout:", width="stretch"):
+            sign_out(auth_client)
+            st.session_state.pop("supabase_client", None)
+            st.session_state["active_conversation_id"] = None
+            st.session_state["visitor_messages"] = []
             st.rerun()
-    access_mode = st.session_state["access_mode"]
-    active_tier_key = next(key for label, _icon, key in tier_options if label == access_mode)
-    st.html(
-        f"""
-        <style>
-        .st-key-{active_tier_key} button {{
-            color: #FFFFFF !important;
-            font-weight: 700 !important;
-            background: linear-gradient(135deg, #1D4ED8 0%, #2563EB 58%, #3B82F6 100%) !important;
-            border-color: #1E40AF !important;
-            box-shadow: 0 9px 26px rgba(37, 99, 235, .38), inset 0 1px 0 rgba(255, 255, 255, .28) !important;
-            transform: translateY(-1px);
-        }}
-        .st-key-{active_tier_key} button * {{
-            color: #FFFFFF !important;
-            font-weight: 700 !important;
-        }}
-        </style>
-        """
-    )
-    st.divider()
-    default_emails = {
-        "Public": "",
-        "Signed in": "visitor@example.com",
-        "Selected visitor": "selected@example.com",
-        "Owner": "owner@example.com",
-    }
-    visitor_email = st.text_input(
-        "Visitor email",
-        value=default_emails[access_mode],
-        disabled=access_mode == "Public",
-        key=f"visitor_email_{access_mode}",
-        icon=":material/mail:",
-    )
-    is_owner = access_mode == "Owner"
-    effective_email = None if access_mode == "Public" else visitor_email
-    st.info(
-        "This preview demonstrates authorization logic; it is not production authentication.",
-        icon=":material/info:",
-    )
+    else:
+        auth_mode = st.radio(
+            "Authentication",
+            ("Sign in", "Create account"),
+            horizontal=True,
+            label_visibility="collapsed",
+        )
+        with st.form("authentication_form"):
+            account_email = st.text_input("Email", icon=":material/mail:")
+            account_password = st.text_input(
+                "Password", type="password", icon=":material/key:"
+            )
+            submit_auth = st.form_submit_button(
+                auth_mode, type="primary", width="stretch"
+            )
+        if submit_auth:
+            try:
+                if not account_email.strip() or not account_password:
+                    raise ValueError("Enter both an email address and password.")
+                if auth_mode == "Sign in":
+                    response = sign_in(auth_client, account_email, account_password)
+                    if not response.user:
+                        raise RuntimeError("Supabase did not return a signed-in user.")
+                    st.session_state["auth_notice"] = "Signed in successfully."
+                    st.rerun()
+                else:
+                    response = sign_up(auth_client, account_email, account_password)
+                    if response.session:
+                        st.session_state["auth_notice"] = "Account created and signed in."
+                        st.rerun()
+                    st.info("Check your email to confirm the account, then sign in.")
+            except Exception as exc:
+                st.error(f"Authentication failed: {exc}")
+
+    if st.session_state.get("auth_notice"):
+        st.success(st.session_state.pop("auth_notice"))
+
+    owner_email = os.getenv("OWNER_EMAIL", "").strip().casefold()
+    signed_in_email = (auth_user.email or "").strip() if auth_user else ""
+    is_owner = bool(auth_user and owner_email and signed_in_email.casefold() == owner_email)
+    access_mode = "Owner" if is_owner else ("Signed in" if auth_user else "Public")
+    effective_email = signed_in_email or None
+    st.caption(f"Access level: {access_mode}")
+
 
 allowed_items = filter_items_for_visitor(store, effective_email, is_owner)
 portfolio_tab, chat_tab, owner_tab = st.tabs(
@@ -285,17 +332,56 @@ with portfolio_tab:
 
 with chat_tab:
     st.header("Ask about this portfolio")
-    st.write("Answers are grounded only in the portfolio records authorized for your identity.")
-    for message in st.session_state["visitor_messages"]:
+    st.write("Answers are grounded only in portfolio records authorized for your identity.")
+
+    if auth_user and auth_client:
+        try:
+            conversations = list_conversations(auth_client)
+        except Exception as exc:
+            conversations = []
+            st.error(f"Chat history could not be loaded: {exc}")
+        conversation_by_id = {item["id"]: item for item in conversations}
+        conversation_options = [None, *conversation_by_id]
+        current_id = st.session_state.get("active_conversation_id")
+        current_index = (
+            conversation_options.index(current_id)
+            if current_id in conversation_options
+            else 0
+        )
+        selected_id = st.selectbox(
+            "Conversation",
+            conversation_options,
+            index=current_index,
+            format_func=lambda value: (
+                "New conversation"
+                if value is None
+                else conversation_by_id[value]["title"]
+            ),
+        )
+        st.session_state["active_conversation_id"] = selected_id
+        try:
+            messages = load_messages(auth_client, selected_id) if selected_id else []
+        except Exception as exc:
+            messages = []
+            st.error(f"Messages could not be loaded: {exc}")
+    else:
+        selected_id = None
+        messages = st.session_state["visitor_messages"]
+        st.info(
+            "You can chat as a guest. Sign in to save and reopen your conversation history.",
+            icon=":material/history:",
+        )
+
+    for message in messages:
         with st.chat_message(message["role"]):
             st.markdown(message["content"])
 
     job_fit_request = None
     run_fit_check = False
-    if access_mode in ("Selected visitor", "Owner"):
+    if access_mode in ("Signed in", "Owner"):
         with st.expander("Check fit for a job description", icon=":material/search:"):
             st.caption(
-                "The comparison uses only portfolio records authorized for the current tier."
+                "The comparison uses only portfolio records authorized for your identity."
             )
             with st.form("job_fit_form", clear_on_submit=False):
                 job_description = st.text_area(
@@ -312,7 +398,7 @@ with chat_tab:
                 job_fit_request = job_description.strip()
 
     question = st.chat_input("Ask about Van's authorized portfolio", submit_mode="disable")
-    if not st.session_state["visitor_messages"]:
+    if not messages:
         starter_questions = ROLE_STARTER_QUESTIONS[access_mode]
         suggestion_slot = st.empty()
         selected_question = suggestion_slot.pills(
@@ -325,31 +411,74 @@ with chat_tab:
             question = starter_questions[selected_question]
         if question:
             suggestion_slot.empty()
+
     if question:
-        st.session_state["visitor_messages"].append({"role": "user", "content": question})
-        with st.chat_message("user"):
-            st.markdown(question)
-        cleaned_question, flagged, alerts = sanitize_untrusted_text(question, max_chars=2_000)
+        history_before_question = [
+            {"role": item["role"], "content": item["content"]} for item in messages
+        ]
+        if auth_user and auth_client:
+            try:
+                if not selected_id:
+                    conversation = create_conversation(
+                        auth_client, auth_user.id, question
+                    )
+                    selected_id = conversation["id"]
+                    st.session_state["active_conversation_id"] = selected_id
+                save_message(auth_client, selected_id, auth_user.id, "user", question)
+            except Exception as exc:
+                st.error(f"The message could not be saved: {exc}")
+                st.stop()
+        else:
+            st.session_state["visitor_messages"].append(
+                {"role": "user", "content": question}
+            )
+
+        cleaned_question, flagged, alerts = sanitize_untrusted_text(
+            question, max_chars=2_000
+        )
         if flagged:
-            answer = "The question was blocked by the pre-LLM security gate. " + " ".join(alerts)
+            answer = "The question was blocked by the pre-LLM security gate. " + " ".join(
+                alerts
+            )
         else:
             try:
                 with st.spinner("Reviewing authorized portfolio data…"):
-                    answer = answer_visitor_question(cleaned_question, allowed_items)
+                    answer = answer_visitor_question(
+                        cleaned_question,
+                        allowed_items,
+                        chat_history=history_before_question,
+                    )
             except Exception as exc:
                 answer = f"The AI request could not be completed: {exc}"
-        st.session_state["visitor_messages"].append({"role": "assistant", "content": answer})
-        with st.chat_message("assistant"):
-            st.markdown(answer)
+
+        if auth_user and auth_client:
+            save_message(auth_client, selected_id, auth_user.id, "assistant", answer)
+        else:
+            st.session_state["visitor_messages"].append(
+                {"role": "assistant", "content": answer}
+            )
+        st.session_state["scroll_chat_after_render"] = True
+        st.rerun()
+
     if run_fit_check and not job_fit_request:
         st.warning("Paste a job description before running the fit check.")
     elif job_fit_request:
         display_request = f"Job-description fit check:\n\n{job_fit_request}"
-        st.session_state["visitor_messages"].append(
-            {"role": "user", "content": display_request}
-        )
-        with st.chat_message("user"):
-            st.markdown(display_request)
+        if auth_user and auth_client:
+            if not selected_id:
+                conversation = create_conversation(
+                    auth_client, auth_user.id, "Job-description fit check"
+                )
+                selected_id = conversation["id"]
+                st.session_state["active_conversation_id"] = selected_id
+            save_message(
+                auth_client, selected_id, auth_user.id, "user", display_request
+            )
+        else:
+            st.session_state["visitor_messages"].append(
+                {"role": "user", "content": display_request}
+            )
+
         cleaned_description, flagged, alerts = sanitize_untrusted_text(
             job_fit_request, max_chars=4_000
         )
@@ -364,11 +493,19 @@ with chat_tab:
                     answer = assess_job_fit(cleaned_description, allowed_items)
             except Exception as exc:
                 answer = f"The AI request could not be completed: {exc}"
-        st.session_state["visitor_messages"].append(
-            {"role": "assistant", "content": answer}
-        )
-        with st.chat_message("assistant"):
-            st.markdown(answer)
+
+        if auth_user and auth_client:
+            save_message(auth_client, selected_id, auth_user.id, "assistant", answer)
+        else:
+            st.session_state["visitor_messages"].append(
+                {"role": "assistant", "content": answer}
+            )
+        st.session_state["scroll_chat_after_render"] = True
+        st.rerun()
+
+    if st.session_state.pop("scroll_chat_after_render", False):
+        scroll_chat_to_bottom()
+
     st.divider()
     st.link_button(
         "Open Beagle messaging documentation",
