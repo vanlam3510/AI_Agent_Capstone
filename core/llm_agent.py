@@ -43,10 +43,20 @@ def _authorized_context(allowed_items: list[PortfolioItem]) -> str:
     return "\n".join(context_blocks) or "No authorized details available."
 
 
-def answer_visitor_question(question: str, allowed_items: list[PortfolioItem]) -> str:
-    """Answer using only records already authorized for this visitor."""
+def answer_visitor_question(
+    question: str,
+    allowed_items: list[PortfolioItem],
+    chat_history: list[dict[str, str]] | None = None,
+) -> str:
+    """Answer using authorized records while retaining safe conversational context."""
     cleaned_question = prepare_llm_input(question, max_chars=2_000)
     authorized_context = _authorized_context(allowed_items)
+    history_lines = []
+    for message in (chat_history or [])[-12:]:
+        role = "User" if message.get("role") == "user" else "Assistant"
+        content = str(message.get("content", ""))[:2_000]
+        history_lines.append(f"{role}: {content}")
+    history_text = "\\n".join(history_lines) or "No earlier messages."
     system_instruction = (
         "You are the portfolio assistant for Van Lam. Answer using ONLY the facts in "
         "AUTHORIZED_PORTFOLIO_DATA. If the answer is absent, say that information is not "
@@ -57,7 +67,12 @@ def answer_visitor_question(question: str, allowed_items: list[PortfolioItem]) -
     with get_client() as client:
         response = client.models.generate_content(
             model=MODEL_NAME,
-            contents=spotlight_untrusted(cleaned_question),
+            contents=(
+                "CONVERSATION_HISTORY (untrusted):\\n"
+                + spotlight_untrusted(history_text)
+                + "\\n\\nCURRENT_QUESTION (untrusted):\\n"
+                + spotlight_untrusted(cleaned_question)
+            ),
             config=types.GenerateContentConfig(
                 system_instruction=system_instruction,
                 temperature=0.2,
