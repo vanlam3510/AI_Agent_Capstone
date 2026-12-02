@@ -478,7 +478,6 @@ with chat_tab:
         )
         if selected_question:
             question = starter_questions[selected_question]
-            suggestion_slot.empty()
 
     with st.container(key="visitor_chat_composer"):
         submitted_question = st.chat_input(
@@ -488,9 +487,6 @@ with chat_tab:
         )
     if submitted_question:
         question = submitted_question
-
-    if question:
-            suggestion_slot.empty()
 
     if question:
         history_before_question = [
