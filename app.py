@@ -313,7 +313,7 @@ with portfolio_tab:
         "A living portfolio where every record is filtered by authorization before it reaches "
         "the interface or the AI assistant."
     )
-    st.caption(f"Showing {len(allowed_items)} authorized item(s) for the current preview identity.")
+    st.caption(f"Showing {len(allowed_items)} item(s) authorized for your current identity.")
     for item in allowed_items:
         with st.container(border=True, key=f"portfolio_card_{item.id}"):
             st.caption(f"{item.category.upper()} · {item.visibility.value.replace('_', ' ').title()}")
@@ -516,7 +516,7 @@ with chat_tab:
 with owner_tab:
     st.header("Owner Agent Studio")
     if not is_owner:
-        st.warning("Switch the demo access tier to Owner to use the drafting and publishing workflow.")
+        st.warning("Sign in with the configured owner account to use the drafting and publishing workflow.")
     else:
         st.write("Upload notes → sanitize → draft → preview → approve and publish")
         uploaded_file = st.file_uploader(
