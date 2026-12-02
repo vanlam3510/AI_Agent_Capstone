@@ -82,6 +82,8 @@ def save_message(
             "content": content,
         }
     ).execute()
-    client.table("conversations").update(\n        {"updated_at": datetime.now(timezone.utc).isoformat()}\n    ).eq(
+    client.table("conversations").update(
+        {"updated_at": datetime.now(timezone.utc).isoformat()}
+    ).eq(
         "id", conversation_id
     ).execute()
