@@ -510,17 +510,25 @@ with chat_tab:
         st.warning("Paste a job description before running the fit check.")
     elif job_fit_request:
         display_request = f"Job-description fit check:\n\n{job_fit_request}"
-        if auth_user and auth_client:
-            if not selected_id:
-                conversation = create_conversation(
-                    auth_client, auth_user.id, "Job-description fit check"
+        job_fit_persisted = False
+        if auth_user and auth_client and history_persistence_available:
+            try:
+                if not selected_id:
+                    conversation = create_conversation(
+                        auth_client, auth_user.id, "Job-description fit check"
+                    )
+                    selected_id = conversation["id"]
+                    st.session_state["active_conversation_id"] = selected_id
+                save_message(
+                    auth_client, selected_id, auth_user.id, "user", display_request
                 )
-                selected_id = conversation["id"]
-                st.session_state["active_conversation_id"] = selected_id
-            save_message(
-                auth_client, selected_id, auth_user.id, "user", display_request
-            )
-        else:
+                job_fit_persisted = True
+            except Exception as exc:
+                st.warning(
+                    "The analysis will continue, but this request could not be saved."
+                )
+                st.caption(f"History service detail: {exc}")
+        if not job_fit_persisted:
             st.session_state["visitor_messages"].append(
                 {"role": "user", "content": display_request}
             )
@@ -540,14 +548,24 @@ with chat_tab:
             except Exception as exc:
                 answer = f"The AI request could not be completed: {exc}"
 
-        if auth_user and auth_client:
-            save_message(auth_client, selected_id, auth_user.id, "assistant", answer)
+        if job_fit_persisted:
+            try:
+                save_message(
+                    auth_client, selected_id, auth_user.id, "assistant", answer
+                )
+            except Exception as exc:
+                st.warning(f"The analysis could not be saved: {exc}")
+                st.session_state["visitor_messages"].append(
+                    {"role": "assistant", "content": answer}
+                )
+                job_fit_persisted = False
         else:
             st.session_state["visitor_messages"].append(
                 {"role": "assistant", "content": answer}
             )
         st.session_state["scroll_chat_after_render"] = True
-        st.rerun()
+        if job_fit_persisted:
+            st.rerun()
 
     if st.session_state.pop("scroll_chat_after_render", False):
         scroll_chat_to_bottom()
