@@ -302,7 +302,7 @@ with st.sidebar:
 
 allowed_items = filter_items_for_visitor(store, effective_email, is_owner)
 portfolio_tab, chat_tab, owner_tab = st.tabs(
-    ["Portfolio", "Visitor Q&A", "Owner Agent Studio"],
+    ["Portfolio", "Visitor Chat", "Owner Agent Studio"],
     key="main_navigation_tabs",
 )
 
@@ -331,9 +331,42 @@ with portfolio_tab:
                 st.markdown(" · ".join(links))
 
 with chat_tab:
-    st.header("Ask about this portfolio")
-    st.write("Answers are grounded only in portfolio records authorized for your identity.")
+    chat_title, chat_tools = st.columns([4, 1], vertical_alignment="center")
+    with chat_title:
+        st.header("Visitor Chat")
+        st.caption(
+            "Ask about Van's portfolio. Answers use only records authorized for your identity."
+        )
 
+    job_fit_request = None
+    run_fit_check = False
+    with chat_tools:
+        if access_mode in ("Signed in", "Owner"):
+            with st.popover(
+                "Job fit analysis",
+                icon=":material/work:",
+                help="Compare a job description with authorized portfolio evidence.",
+            ):
+                st.caption(
+                    "Compare a role with portfolio evidence available to your account."
+                )
+                with st.form("job_fit_form", clear_on_submit=False):
+                    job_description = st.text_area(
+                        "Job requirements",
+                        height=180,
+                        max_chars=4_000,
+                        placeholder="Paste the job description here…",
+                        key="job_fit_description",
+                    )
+                    run_fit_check = st.form_submit_button(
+                        "Analyze fit",
+                        icon=":material/compare_arrows:",
+                        type="primary",
+                    )
+                if run_fit_check:
+                    job_fit_request = job_description.strip()
+
+    st.divider()
     history_persistence_available = False
     if auth_user and auth_client:
         try:
@@ -390,28 +423,7 @@ with chat_tab:
         with st.chat_message(message["role"]):
             st.markdown(message["content"])
 
-    job_fit_request = None
-    run_fit_check = False
-    if access_mode in ("Signed in", "Owner"):
-        with st.expander("Check fit for a job description", icon=":material/search:"):
-            st.caption(
-                "The comparison uses only portfolio records authorized for your identity."
-            )
-            with st.form("job_fit_form", clear_on_submit=False):
-                job_description = st.text_area(
-                    "Paste job requirements",
-                    height=150,
-                    max_chars=4_000,
-                    key="job_fit_description",
-                )
-                run_fit_check = st.form_submit_button(
-                    "Check job fit",
-                    icon=":material/compare_arrows:",
-                )
-            if run_fit_check:
-                job_fit_request = job_description.strip()
-
-    question = st.chat_input("Ask about Van's authorized portfolio", submit_mode="disable")
+    question = st.chat_input("Message the portfolio assistant", submit_mode="disable")
     if not messages:
         starter_questions = ROLE_STARTER_QUESTIONS[access_mode]
         suggestion_slot = st.empty()
