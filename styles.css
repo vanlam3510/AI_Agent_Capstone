@@ -380,16 +380,66 @@
     box-shadow: 0 22px 50px rgba(30, 64, 175, .18);
 }
 
-/* A nested layout container keeps Streamlit's chat composer inline and tab-scoped. */
+/* Messenger-style chat: a fixed transcript above a tab-scoped composer. */
+.st-key-visitor_chat_transcript {
+    padding: 1rem;
+    border: 1px solid rgba(147, 197, 253, .55);
+    border-radius: 22px;
+    background:
+        radial-gradient(circle at 85% 8%, rgba(34, 211, 238, .12), transparent 32%),
+        rgba(245, 249, 255, .88);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .9),
+        0 18px 44px rgba(30, 64, 175, .12);
+    backdrop-filter: blur(16px) saturate(135%);
+    scroll-behavior: smooth;
+}
+
+[class*="st-key-chat_row_user_"] {
+    width: min(82%, 46rem);
+    margin-left: auto;
+}
+
+[class*="st-key-chat_row_assistant_"] {
+    width: min(88%, 50rem);
+    margin-right: auto;
+}
+
+[class*="st-key-chat_row_user_"] [data-testid="stChatMessage"],
+[class*="st-key-chat_row_assistant_"] [data-testid="stChatMessage"] {
+    margin-bottom: .75rem;
+    border-radius: 20px;
+    box-shadow: 0 8px 24px rgba(30, 64, 175, .09);
+    animation: message-arrive 250ms ease both;
+}
+
+[class*="st-key-chat_row_user_"] [data-testid="stChatMessage"] {
+    border: 1px solid rgba(29, 78, 216, .72);
+    border-bottom-right-radius: 6px;
+    color: #fff;
+    background: linear-gradient(135deg, #1d4ed8, #2563eb 58%, #3b82f6);
+}
+
+[class*="st-key-chat_row_user_"] [data-testid="stMarkdownContainer"],
+[class*="st-key-chat_row_user_"] [data-testid="stMarkdownContainer"] * {
+    color: #fff !important;
+}
+
+[class*="st-key-chat_row_assistant_"] [data-testid="stChatMessage"] {
+    border: 1px solid rgba(165, 201, 239, .72);
+    border-bottom-left-radius: 6px;
+    color: #172033;
+    background: rgba(255, 255, 255, .94);
+}
+
 .st-key-visitor_chat_composer {
     position: relative;
     z-index: 2;
-    margin-top: 1rem;
+    margin-top: .8rem;
     padding: .35rem;
-    border: 1px solid rgba(147, 197, 253, .55);
+    border: 1px solid rgba(96, 165, 250, .65);
     border-radius: 18px;
-    background: rgba(255, 255, 255, .82);
-    box-shadow: 0 14px 34px rgba(30, 64, 175, .12);
+    background: rgba(255, 255, 255, .92);
+    box-shadow: 0 14px 34px rgba(30, 64, 175, .14);
     backdrop-filter: blur(15px);
 }
 
@@ -397,14 +447,6 @@
     position: static !important;
     inset: auto !important;
     width: 100% !important;
-}
-
-[data-testid="stChatMessage"] {
-    border: 1px solid rgba(191, 219, 254, .48);
-    border-radius: 18px;
-    background: rgba(255, 255, 255, .7);
-    box-shadow: 0 8px 24px rgba(30, 64, 175, .07);
-    animation: message-arrive 250ms ease both;
 }
 
 @keyframes hero-arrive {
@@ -442,7 +484,7 @@
 @media (prefers-reduced-motion: reduce) {
     .st-key-portfolio_hero,
     [class*="st-key-portfolio_card_"],
-    [data-testid="stChatMessage"],
+    [class*="st-key-chat_row_"] [data-testid="stChatMessage"],
     .hero-status-dot,
     .st-key-portfolio_hero::before,
     .st-key-portfolio_hero::after {
