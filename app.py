@@ -29,6 +29,7 @@ from core.supabase_auth import (
 BASE_DIR = Path(__file__).resolve().parent
 DATA_PATH = BASE_DIR / "data" / "portfolio.json"
 BACKGROUND_PATH = BASE_DIR / "assets" / "images" / "portfolio-background.jpeg"
+HERO_PATH = BASE_DIR / "assets" / "images" / "securefolio-hero.png"
 SECURITY_REVIEW_VERSION = 3
 
 CATEGORY_ICONS = {
@@ -307,13 +308,67 @@ portfolio_tab, chat_tab, owner_tab = st.tabs(
 )
 
 with portfolio_tab:
-    st.title(store.owner_name)
-    st.subheader("AI developer · Security-minded builder")
-    st.write(
-        "A living portfolio where every record is filtered by authorization before it reaches "
-        "the interface or the AI assistant."
+    with st.container(key="portfolio_hero"):
+        hero_copy, hero_visual = st.columns([1.05, 1], gap="large", vertical_alignment="center")
+        with hero_copy:
+            st.html(
+                """
+                <div class="hero-eyebrow">
+                    <span class="hero-status-dot"></span>
+                    AI SYSTEMS · CLOUD · SECURITY
+                </div>
+                <h1 class="hero-title">Engineering intelligent systems<br>
+                    <span>that earn trust.</span>
+                </h1>
+                <p class="hero-lede">
+                    Van Lam is an AI Systems Architect building secure agent workflows,
+                    production cloud platforms, and human-centered intelligent products.
+                </p>
+                <div class="hero-chip-row">
+                    <span>Multi-agent AI</span>
+                    <span>Secure RAG</span>
+                    <span>Cloud architecture</span>
+                </div>
+                """
+            )
+            action_one, action_two = st.columns(2)
+            with action_one:
+                st.link_button(
+                    "Explore GitHub",
+                    "https://github.com/silenttundre",
+                    icon=":material/code:",
+                    width="stretch",
+                )
+            with action_two:
+                st.link_button(
+                    "Connect on LinkedIn",
+                    "https://www.linkedin.com/in/van-lam-ab38a42a9/",
+                    icon=":material/person_add:",
+                    width="stretch",
+                )
+        with hero_visual:
+            st.image(
+                str(HERO_PATH),
+                caption="AI architecture · cloud systems · defense in depth",
+                width="stretch",
+            )
+
+        metric_one, metric_two, metric_three = st.columns(3)
+        metric_one.metric("Engineering experience", "20+ years")
+        metric_two.metric("AI & cloud focus", "Production systems")
+        metric_three.metric("Portfolio access", access_mode)
+
+    st.html(
+        f"""
+        <div class="section-heading">
+            <div>
+                <span class="section-kicker">SELECTED WORK</span>
+                <h2>Experience with evidence</h2>
+            </div>
+            <span class="access-count">{len(allowed_items)} authorized records</span>
+        </div>
+        """
     )
-    st.caption(f"Showing {len(allowed_items)} item(s) authorized for your current identity.")
     for item in allowed_items:
         with st.container(border=True, key=f"portfolio_card_{item.id}"):
             st.caption(f"{item.category.upper()} · {item.visibility.value.replace('_', ' ').title()}")
@@ -423,7 +478,12 @@ with chat_tab:
         with st.chat_message(message["role"]):
             st.markdown(message["content"])
 
-    question = st.chat_input("Message the portfolio assistant", submit_mode="disable")
+    with st.container(key="visitor_chat_composer"):
+        question = st.chat_input(
+            "Message the portfolio assistant",
+            submit_mode="disable",
+            key="visitor_only_chat_input",
+        )
     if not messages:
         starter_questions = ROLE_STARTER_QUESTIONS[access_mode]
         suggestion_slot = st.empty()
