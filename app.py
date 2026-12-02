@@ -6,7 +6,6 @@ from pathlib import Path
 from uuid import uuid4
 
 import streamlit as st
-import streamlit.components.v1 as components
 from dotenv import load_dotenv
 from pypdf import PdfReader
 
@@ -122,28 +121,6 @@ def encode_image(path: str, modified_at: float) -> str:
     return base64.b64encode(Path(path).read_bytes()).decode("ascii")
 
 
-def scroll_chat_to_bottom() -> None:
-    """Scroll the parent Streamlit page to its newest chat message."""
-    components.html(
-        """
-        <script>
-        setTimeout(() => {
-          const messages = window.parent.document.querySelectorAll(
-            '[data-testid="stChatMessage"]'
-          );
-          if (messages.length) {
-            messages[messages.length - 1].scrollIntoView({
-              behavior: 'smooth',
-              block: 'end'
-            });
-          }
-        }, 120);
-        </script>
-        """,
-        height=0,
-    )
-
-
 def set_background(image_path: Path) -> None:
     """Apply the local portfolio artwork as a fixed full-page background."""
     encoded = encode_image(str(image_path), image_path.stat().st_mtime)
@@ -172,7 +149,6 @@ st.session_state.setdefault("owner_draft_error", None)
 st.session_state.setdefault("owner_security_review", None)
 st.session_state.setdefault("access_mode", "Public")
 st.session_state.setdefault("active_conversation_id", None)
-st.session_state.setdefault("scroll_chat_after_render", False)
 st.session_state.setdefault("auth_notice", None)
 supabase_ready = is_configured()
 if supabase_ready and "supabase_client" not in st.session_state:
@@ -474,16 +450,23 @@ with chat_tab:
             icon=":material/history:",
         )
 
-    for message in messages:
-        with st.chat_message(message["role"]):
-            st.markdown(message["content"])
+    chat_transcript = st.container(
+        key="visitor_chat_transcript",
+        height=480,
+        border=False,
+        autoscroll=True,
+    )
+    with chat_transcript:
+        if not messages:
+            st.caption("Start a conversation below. Your messages will appear on the right.")
+        for message_index, message in enumerate(messages):
+            role = message["role"]
+            avatar = ":material/person:" if role == "user" else ":material/smart_toy:"
+            with st.container(key=f"chat_row_{role}_{message_index}"):
+                with st.chat_message(role, avatar=avatar):
+                    st.markdown(message["content"])
 
-    with st.container(key="visitor_chat_composer"):
-        question = st.chat_input(
-            "Message the portfolio assistant",
-            submit_mode="disable",
-            key="visitor_only_chat_input",
-        )
+    question = None
     if not messages:
         starter_questions = ROLE_STARTER_QUESTIONS[access_mode]
         suggestion_slot = st.empty()
@@ -495,15 +478,28 @@ with chat_tab:
         )
         if selected_question:
             question = starter_questions[selected_question]
-        if question:
+            suggestion_slot.empty()
+
+    with st.container(key="visitor_chat_composer"):
+        submitted_question = st.chat_input(
+            "Message the portfolio assistant",
+            submit_mode="disable",
+            key="visitor_only_chat_input",
+        )
+    if submitted_question:
+        question = submitted_question
+
+    if question:
             suggestion_slot.empty()
 
     if question:
         history_before_question = [
             {"role": item["role"], "content": item["content"]} for item in messages
         ]
-        with st.chat_message("user"):
-            st.markdown(question)
+        with chat_transcript:
+            with st.container(key="chat_row_user_pending"):
+                with st.chat_message("user", avatar=":material/person:"):
+                    st.markdown(question)
         message_persisted = False
         if auth_user and auth_client and history_persistence_available:
             try:
@@ -559,12 +555,11 @@ with chat_tab:
             st.session_state["visitor_messages"].append(
                 {"role": "assistant", "content": answer}
             )
-        with st.chat_message("assistant"):
-            st.markdown(answer)
-        st.session_state["scroll_chat_after_render"] = True
-        if message_persisted:
-            st.rerun()
-        scroll_chat_to_bottom()
+        with chat_transcript:
+            with st.container(key="chat_row_assistant_pending"):
+                with st.chat_message("assistant", avatar=":material/smart_toy:"):
+                    st.markdown(answer)
+        st.rerun()
 
     if run_fit_check and not job_fit_request:
         st.warning("Paste a job description before running the fit check.")
@@ -623,12 +618,7 @@ with chat_tab:
             st.session_state["visitor_messages"].append(
                 {"role": "assistant", "content": answer}
             )
-        st.session_state["scroll_chat_after_render"] = True
-        if job_fit_persisted:
-            st.rerun()
-
-    if st.session_state.pop("scroll_chat_after_render", False):
-        scroll_chat_to_bottom()
+        st.rerun()
 
     st.divider()
     st.link_button(
