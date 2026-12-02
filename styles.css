@@ -175,8 +175,38 @@
 
 .block-container {
     max-width: 1320px;
-    padding-top: 2rem;
+    padding-top: 5.25rem !important;
     padding-bottom: 4rem;
+}
+
+[data-testid="stHeader"] {
+    z-index: 1000;
+    height: 3.75rem;
+    background: rgba(248, 251, 255, 0.9);
+    border-bottom: 1px solid rgba(191, 219, 254, 0.58);
+    backdrop-filter: blur(18px) saturate(140%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+}
+
+[data-testid="stHeader"] button {
+    color: #172554 !important;
+}
+
+.st-key-main_navigation_tabs {
+    position: relative;
+    z-index: 5;
+    scroll-margin-top: 4.5rem;
+}
+
+.st-key-main_navigation_tabs [data-baseweb="tab-list"] {
+    position: relative;
+    z-index: 6;
+    padding: 0.3rem;
+    border: 1px solid rgba(191, 219, 254, 0.68);
+    border-radius: 15px;
+    background: rgba(248, 251, 255, 0.9);
+    box-shadow: 0 10px 30px rgba(30, 64, 175, 0.1);
+    backdrop-filter: blur(16px);
 }
 
 .st-key-portfolio_hero {
@@ -403,7 +433,7 @@
 }
 
 @media (max-width: 720px) {
-    .block-container { padding-top: 1rem; }
+    .block-container { padding-top: 4.75rem !important; }
     .st-key-portfolio_hero { border-radius: 20px; }
     .hero-title { font-size: 2.55rem !important; }
     .section-heading { align-items: flex-start; flex-direction: column; }
