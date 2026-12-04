@@ -2,6 +2,7 @@
 
 import base64
 import os
+import time
 from pathlib import Path
 from uuid import uuid4
 
@@ -121,6 +122,14 @@ def encode_image(path: str, modified_at: float) -> str:
     return base64.b64encode(Path(path).read_bytes()).decode("ascii")
 
 
+def stream_chat_response(text: str):
+    """Yield a completed response in readable chunks for a conversational reveal."""
+    words = text.split()
+    for start in range(0, len(words), 7):
+        yield " ".join(words[start : start + 7]) + (" " if start + 7 < len(words) else "")
+        time.sleep(0.018)
+
+
 def set_background(image_path: Path) -> None:
     """Apply the local portfolio artwork as a fixed full-page background."""
     encoded = encode_image(str(image_path), image_path.stat().st_mtime)
@@ -220,10 +229,12 @@ with st.sidebar:
     st.caption("A permission-aware portfolio and AI assistant")
     st.subheader("Account")
     if not supabase_ready:
-        st.warning(
-            "Authentication is not configured yet. Add the Supabase environment variables.",
-            icon=":material/warning:",
+        st.info(
+            "Sign-in is temporarily unavailable because the Supabase connection "
+            "has not been configured on this deployment.",
+            icon=":material/cloud_off:",
         )
+        st.caption("Guest chat remains available. Saved history requires Supabase.")
     elif auth_user:
         st.success(f"Signed in as {auth_user.email}", icon=":material/verified_user:")
         if st.button("Sign out", icon=":material/logout:", width="stretch"):
@@ -233,11 +244,12 @@ with st.sidebar:
             st.session_state["visitor_messages"] = []
             st.rerun()
     else:
-        auth_mode = st.radio(
+        auth_mode = st.segmented_control(
             "Authentication",
             ("Sign in", "Create account"),
-            horizontal=True,
+            default="Sign in",
             label_visibility="collapsed",
+            width="stretch",
         )
         with st.form("authentication_form"):
             account_email = st.text_input("Email", icon=":material/mail:")
@@ -364,14 +376,30 @@ with portfolio_tab:
 with chat_tab:
     chat_title, chat_tools = st.columns([4, 1], vertical_alignment="center")
     with chat_title:
-        st.header("Visitor Chat")
-        st.caption(
-            "Ask about Van's portfolio. Answers use only records authorized for your identity."
+        st.html(
+            """
+            <div class="chat-product-heading">
+              <span class="chat-product-mark" aria-hidden="true">S</span>
+              <div>
+                <h2>SecureFolio Assistant</h2>
+                <p><span class="chat-online-dot"></span>Online · Answers from authorized portfolio evidence</p>
+              </div>
+            </div>
+            """
         )
 
     job_fit_request = None
     run_fit_check = False
     with chat_tools:
+        if st.button(
+            "New chat",
+            icon=":material/edit_square:",
+            width="stretch",
+            key="new_visitor_chat",
+        ):
+            st.session_state["active_conversation_id"] = None
+            st.session_state["visitor_messages"] = []
+            st.rerun()
         if access_mode in ("Signed in", "Owner"):
             with st.popover(
                 "Job fit analysis",
@@ -458,7 +486,15 @@ with chat_tab:
     )
     with chat_transcript:
         if not messages:
-            st.caption("Start a conversation below. Your messages will appear on the right.")
+            st.html(
+                """
+                <div class="chat-empty-state">
+                  <span class="chat-empty-icon" aria-hidden="true">S</span>
+                  <h3>How can I help?</h3>
+                  <p>Ask about experience, projects, technical skills, or role fit.</p>
+                </div>
+                """
+            )
         for message_index, message in enumerate(messages):
             role = message["role"]
             avatar = ":material/person:" if role == "user" else ":material/smart_toy:"
@@ -481,7 +517,7 @@ with chat_tab:
 
     with st.container(key="visitor_chat_composer"):
         submitted_question = st.chat_input(
-            "Message the portfolio assistant",
+            "Ask about Van's experience, projects, or skills",
             submit_mode="disable",
             key="visitor_only_chat_input",
         )
@@ -518,23 +554,43 @@ with chat_tab:
                 {"role": "user", "content": question}
             )
 
-        cleaned_question, flagged, alerts = sanitize_untrusted_text(
-            question, max_chars=2_000
-        )
-        if flagged:
-            answer = "The question was blocked by the pre-LLM security gate. " + " ".join(
-                alerts
-            )
-        else:
-            try:
-                with st.spinner("Reviewing authorized portfolio data…"):
-                    answer = answer_visitor_question(
-                        cleaned_question,
-                        allowed_items,
-                        chat_history=history_before_question,
-                    )
-            except Exception as exc:
-                answer = f"The AI request could not be completed: {exc}"
+        with chat_transcript:
+            with st.container(key="chat_row_assistant_pending"):
+                with st.chat_message("assistant", avatar=":material/smart_toy:"):
+                    with st.status(
+                        ":shimmer[Reviewing portfolio evidence]",
+                        type="compact",
+                    ) as assistant_status:
+                        cleaned_question, flagged, alerts = sanitize_untrusted_text(
+                            question, max_chars=2_000
+                        )
+                        if flagged:
+                            answer = (
+                                "The question was blocked by the pre-LLM security gate. "
+                                + " ".join(alerts)
+                            )
+                            assistant_status.update(
+                                label="Security review completed",
+                                state="error",
+                            )
+                        else:
+                            try:
+                                answer = answer_visitor_question(
+                                    cleaned_question,
+                                    allowed_items,
+                                    chat_history=history_before_question,
+                                )
+                                assistant_status.update(
+                                    label="Reviewed authorized portfolio evidence",
+                                    state="complete",
+                                )
+                            except Exception as exc:
+                                answer = f"The AI request could not be completed: {exc}"
+                                assistant_status.update(
+                                    label="The assistant could not complete this request",
+                                    state="error",
+                                )
+                    st.write_stream(stream_chat_response(answer))
 
         if message_persisted:
             try:
@@ -551,10 +607,6 @@ with chat_tab:
             st.session_state["visitor_messages"].append(
                 {"role": "assistant", "content": answer}
             )
-        with chat_transcript:
-            with st.container(key="chat_row_assistant_pending"):
-                with st.chat_message("assistant", avatar=":material/smart_toy:"):
-                    st.markdown(answer)
         st.rerun()
 
     if run_fit_check and not job_fit_request:
@@ -615,13 +667,6 @@ with chat_tab:
                 {"role": "assistant", "content": answer}
             )
         st.rerun()
-
-    st.divider()
-    st.link_button(
-        "Open Beagle messaging documentation",
-        "https://beagle.chat/en/docs/",
-        icon=":material/open_in_new:",
-    )
 
 with owner_tab:
     st.header("Owner Agent Studio")
