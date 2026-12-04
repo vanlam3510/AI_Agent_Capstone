@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import os
 from datetime import datetime, timezone
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from supabase import Client, create_client
+from supabase import create_client
+
+if TYPE_CHECKING:
+    from supabase import Client
 
 
 def is_configured() -> bool:
